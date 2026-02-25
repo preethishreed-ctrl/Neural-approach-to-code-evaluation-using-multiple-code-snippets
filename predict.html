@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payload Vulnerability Checker</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background: #f3f4f6;
+            color: #333;
+        }
+        .container {
+            background-color: #fff;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0px 4px 8px rgba(0, 0, 0, 0.2);
+            width: 100%;
+            max-width: 1000px;
+        }
+        h1 {
+            color: #4a90e2;
+            margin-bottom: 1rem;
+        }
+        .file-input {
+            width: 100%;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+        .button {
+            background-color: #4a90e2;
+            color: #fff;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 4px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        .button:hover {
+            background-color: #357ab9;
+        }
+        #tableContainer, #graphContainer {
+            margin-top: 2rem;
+            width: 100%;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            margin-top: 1rem;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+        }
+        th {
+            background-color: #f4f4f4;
+        }
+        td {
+            white-space: nowrap;
+        }
+        #confidenceChart {
+            max-height: 400px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Vulnerability Checker</h1>
+    <div>
+        <h3>Bulk Payload Check</h3>
+        <input type="file" id="fileInput" class="file-input">
+        <button class="button" onclick="bulkCheck()">Upload & Predict</button>
+    </div>
+
+    <div id="tableContainer">
+        <h3>Prediction Results</h3>
+        <table id="resultTable">
+            <!-- Table will be dynamically populated -->
+        </table>
+    </div>
+
+    <div id="graphContainer">
+        <h3>Confidence Levels</h3>
+        <canvas id="confidenceChart"></canvas>
+    </div>
+</div>
+
+<script>
+    let confidenceChart = null;
+
+    async function bulkCheck() {
+        const fileInput = document.getElementById("fileInput").files[0];
+
+        if (!fileInput) {
+            alert("Please upload a file.");
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", fileInput);
+
+        try {
+            const response = await fetch("http://localhost:5000/bulk-predict", {
+                method: "POST",
+                body: formData,
+            });
+
+            if (!response.ok) {
+                throw new Error("Failed to fetch predictions. Please check the server.");
+            }
+
+            // Read response as text
+            const csvText = await response.text();
+
+            // Parse CSV and display in a table
+            parseAndDisplayCSV(csvText);
+
+        } catch (error) {
+            console.error("Error:", error);
+            alert("An error occurred during bulk processing.");
+        }
+    }
+
+    function parseAndDisplayCSV(csvText) {
+        const table = document.getElementById("resultTable");
+        table.innerHTML = ""; // Clear previous table contents
+
+        const rows = csvText.split("\n").filter(row => row.trim().length > 0);
+        if (rows.length === 0) {
+            table.innerHTML = "<tr><td>No data found.</td></tr>";
+            return;
+        }
+
+        // Add header row
+        const headers = rows[0].split(",");
+        const headerRow = document.createElement("tr");
+        headers.forEach(header => {
+            const th = document.createElement("th");
+            th.textContent = header.trim();
+            headerRow.appendChild(th);
+        });
+        table.appendChild(headerRow);
+
+        // Prepare data for confidence chart
+        const labels = [];
+        const confidenceData = [];
+
+        // Add data rows
+        rows.slice(1).forEach(row => {
+            const rowElement = document.createElement("tr");
+            const cells = row.split(",");
+            
+            cells.forEach((cell, index) => {
+                const td = document.createElement("td");
+                td.textContent = cell.trim();
+                rowElement.appendChild(td);
+
+                // Assume the last column is confidence
+                if (index === cells.length - 2) {
+                    const confidence = parseFloat(cell.trim());
+                    if (!isNaN(confidence)) {
+                        labels.push(cells[0]); // First column as label
+                        confidenceData.push(confidence*100);
+                    }
+                }
+            });
+            table.appendChild(rowElement);
+        });
+
+        // Create or update confidence chart
+        createConfidenceChart(labels, confidenceData);
+    }
+
+    function createConfidenceChart(labels, confidenceData) {
+        const ctx = document.getElementById('confidenceChart').getContext('2d');
+        
+        // Destroy previous chart if it exists
+        if (confidenceChart) {
+            confidenceChart.destroy();
+        }
+
+        // Create new chart
+        confidenceChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Confidence Level (%)',
+                    data: confidenceData,
+                    backgroundColor: confidenceData.map(confidence => 
+                        confidence > 75 ? 'rgba(255, 99, 132, 0.6)' :
+                        confidence > 50 ? 'rgba(255, 206, 86, 0.6)' :
+                        'rgba(75, 192, 192, 0.6)'),
+                    borderColor: confidenceData.map(confidence => 
+                        confidence > 75 ? 'rgba(255, 99, 132, 1)' :
+                        confidence > 50 ? 'rgba(255, 206, 86, 1)' :
+                        'rgba(75, 192, 192, 1)'),
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        title: {
+                            display: true,
+                            text: 'Confidence (%)'
+                        }
+                    }
+                },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return `Confidence: ${context.parsed.y}%`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+</script>
+</body>
+</html>
